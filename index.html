@@ -8,19 +8,49 @@
 <style>
 html,body{margin:0;height:100%;background:#f8fbf4;font:16px -apple-system,sans-serif;color:#10432f}
 iframe{border:0;width:100%;height:100%;display:block}
-#setup{padding:80px 24px}#setup input,#setup button{width:100%;box-sizing:border-box;font:inherit;padding:14px;margin-top:12px;border:1px solid #c6b48a;border-radius:12px}
+.page{padding:60px 28px;text-align:center}.page img{width:104px;border-radius:24px}.page h1{font:48px Optima,serif;margin:8px 0}
+.page input,.page button{width:100%;box-sizing:border-box;font:inherit;padding:14px;margin-top:12px;border:1px solid #c6b48a;border-radius:14px;background:#fff;color:#10432f}
+.page button.main{background:#10432f;color:#fff}[hidden]{display:none!important}
 </style></head><body>
-<div id="setup" hidden>Dán link ứng dụng (đuôi /exec), chỉ cần làm một lần:<input id="url" type="url"><button id="ok">Lưu</button><p id="err"></p></div>
+<div class="page" id="lock"><img src="apple-touch-icon.png" alt=""><h1>Hula</h1>
+<div id="setup" hidden><input id="url" type="url" placeholder="Link ứng dụng (đuôi /exec)"><input id="code" type="password" inputmode="numeric" maxlength="4" placeholder="Mã khóa 4 số"><button class="main" id="on">Bật Face ID</button></div>
+<button class="main" id="face" hidden>Mở bằng Face ID</button><button id="skip" hidden>Nhập mã khóa</button><button id="reset" hidden>Cài lại Face ID</button>
+<p id="err"></p></div>
 <script>
 const $=id=>document.getElementById(id);
+const get=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}};
+const set=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 const valid=u=>/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u);
-function open_(u){const f=document.createElement('iframe');f.src=u;document.body.appendChild(f);$('setup').hidden=true}
-let u='';try{u=localStorage.getItem('url')||''}catch(e){}
-if(valid(u))open_(u);else $('setup').hidden=false;
-$('ok').onclick=()=>{
-  const v=$('url').value.trim();
-  if(!valid(v)){$('err').textContent='Link chưa đúng, cần bắt đầu bằng https://script.google.com và kết thúc bằng /exec';return}
-  try{localStorage.setItem('url',v)}catch(e){}
-  open_(v);
+const random=()=>crypto.getRandomValues(new Uint8Array(32));
+let url=get('url'),send='';
+addEventListener('message',e=>{
+  if(e.data==='hula-ready'&&send&&/^https:\/\/[\w-]+\.googleusercontent\.com$/.test(e.origin))e.source.postMessage({hula:send},e.origin);
+});
+function open_(code){
+  send=code;$('lock').hidden=true;
+  const f=document.createElement('iframe');f.src=url;document.body.appendChild(f);
+}
+async function face(){
+  try{
+    const id=Uint8Array.from(atob(get('cred')),c=>c.charCodeAt(0));
+    await navigator.credentials.get({publicKey:{challenge:random(),userVerification:'required',allowCredentials:[{type:'public-key',id,transports:['internal']}]}});
+    open_(get('code'));
+  }catch(e){$('err').textContent='Chưa xác thực được, bấm thử lại hoặc nhập mã khóa'}
+}
+$('on').onclick=async()=>{
+  const u=$('url').value.trim(),code=$('code').value;
+  if(!valid(u)||!/^\d{4}$/.test(code)){$('err').textContent='Kiểm tra lại link /exec và mã 4 số';return}
+  url=u;set('url',u);
+  try{
+    const c=await navigator.credentials.create({publicKey:{challenge:random(),rp:{name:'Hula'},user:{id:random(),name:'Hula',displayName:'Hula'},
+      pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required'}}});
+    set('cred',btoa(String.fromCharCode(...new Uint8Array(c.rawId))));set('code',code);
+    open_(code);
+  }catch(e){$('err').textContent='Chưa bật được Face ID: '+e.message;$('skip').hidden=false}
 };
+$('face').onclick=face;
+$('skip').onclick=()=>open_('');
+$('reset').onclick=()=>{set('cred','');set('code','');location.reload()};
+if(valid(url)&&get('cred')){$('face').hidden=$('skip').hidden=$('reset').hidden=false;face()}
+else{$('setup').hidden=false;$('url').value=url;$('skip').hidden=!valid(url)}
 </script></body></html>
